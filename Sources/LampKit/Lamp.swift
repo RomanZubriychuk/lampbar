@@ -93,7 +93,10 @@ public final class Lamp: ObservableObject, Identifiable {
         guard write != nil, let status = LampStatus(frame: frame) else { return }
         channel = status.channel
         let range = Self.realKelvinRanges[name] ?? status.kelvinRange
-        if kelvinRange != range { kelvinRange = range }
+        if kelvinRange != range {
+            kelvinRange = range
+            target = target?.clamped(to: range)
+        }
 
         guard let target else {
             accept(status)

@@ -6,6 +6,8 @@ A macOS menu bar app for Yongnuo lamps over Bluetooth, tested with the YN150WY a
     ./build.sh
     cp -R build/LampBar.app ~/Applications/   # quit LampBar and delete the old copy first
 
+New lamps nearby are listed in the menu and connect only after you press Add. Right-click a lamp to forget it.
+
 While the app runs, the `lamp` tool inside it (`LampBar.app/Contents/Helpers/lamp`) controls the same lamps.
 Run it without arguments to see the commands.
 

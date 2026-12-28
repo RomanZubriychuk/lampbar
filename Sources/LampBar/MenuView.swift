@@ -10,14 +10,22 @@ struct MenuView: View {
             if let problem = central.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .fixedSize(horizontal: false, vertical: true)
-            } else if central.lamps.isEmpty {
+            } else if central.lamps.isEmpty, central.candidates.isEmpty {
                 Text("Looking for lamps. Switch them on and close the YONGNUO app on your phone.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(central.lamps) { lamp in
                 LampRow(lamp: lamp)
+                    .contextMenu { Button("Forget \(lamp.name)") { central.forget(lamp) } }
                 Divider()
+            }
+            ForEach(central.candidates) { candidate in
+                HStack {
+                    Text("Found \(candidate.name)")
+                    Spacer()
+                    Button("Add") { central.add(candidate) }
+                }
             }
             ScenesSection(scenes: scenes, lamps: central.lamps)
             Divider()

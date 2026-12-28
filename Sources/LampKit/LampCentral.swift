@@ -5,7 +5,15 @@ import Foundation
 @MainActor
 public final class LampCentral: NSObject, ObservableObject {
     @Published public private(set) var lamps: [Lamp] = []
+    /// Lamps nearby that the user has not added. They may belong to somebody else.
+    @Published public private(set) var candidates: [Candidate] = []
     @Published public private(set) var problem: String?
+
+    public struct Candidate: Identifiable {
+        public let id: UUID
+        public let name: String
+        let peripheral: CBPeripheral
+    }
 
     private static let service = CBUUID(string: "F000AA60-0451-4000-B000-000000000000")
     private static let writeID = CBUUID(string: "F000AA61-0451-4000-B000-000000000000")
@@ -20,7 +28,7 @@ public final class LampCentral: NSObject, ObservableObject {
     public override init() {
         super.init()
         for (id, name) in knownLamps {
-            if let id = UUID(uuidString: id) { add(Lamp(id: id, name: name)) }
+            if let id = UUID(uuidString: id) { insert(Lamp(id: id, name: Self.cleanName(name))) }
         }
         central = CBCentralManager(delegate: self, queue: .main)
     }
@@ -51,12 +59,34 @@ public final class LampCentral: NSObject, ObservableObject {
         polling?.cancel()
     }
 
+    public func add(_ candidate: Candidate) {
+        candidates.removeAll { $0.id == candidate.id }
+        guard !lamps.contains(where: { $0.id == candidate.id }) else { return }
+        insert(Lamp(id: candidate.id, name: candidate.name))
+        knownLamps[candidate.id.uuidString] = candidate.name
+        connect(candidate.peripheral)
+    }
+
+    public func forget(_ lamp: Lamp) {
+        lamp.disconnected()
+        lamps.removeAll { $0.id == lamp.id }
+        knownLamps[lamp.id.uuidString] = nil
+        if let peripheral = peripherals.removeValue(forKey: lamp.id) { central.cancelPeripheralConnection(peripheral) }
+    }
+
+    /// Names come from the radio, so they can hold anything, including terminal escape codes.
+    nonisolated static func cleanName(_ name: String) -> String {
+        let visible = name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+        let clean = String(String.UnicodeScalarView(visible)).prefix(40).trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "Lamp" : clean
+    }
+
     private var knownLamps: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: Self.knownLampsKey) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: Self.knownLampsKey) }
     }
 
-    private func add(_ lamp: Lamp) {
+    private func insert(_ lamp: Lamp) {
         lamps.append(lamp)
         lamps.sort { $0.name < $1.name }
     }
@@ -89,6 +119,7 @@ extension LampCentral: @preconcurrency CBCentralManagerDelegate {
         }
         if central.state != .poweredOn {
             peripherals = [:]
+            candidates = []
             lamps.forEach { $0.disconnected() }
         }
     }
@@ -101,11 +132,11 @@ extension LampCentral: @preconcurrency CBCentralManagerDelegate {
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? ""
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []
         guard name.uppercased().hasPrefix("YN") || services.contains(Self.service) else { return }
-        if lamp(for: peripheral) == nil {
-            add(Lamp(id: peripheral.identifier, name: name.isEmpty ? "Lamp" : name))
-            knownLamps[peripheral.identifier.uuidString] = name
+        if lamp(for: peripheral) != nil {
+            connect(peripheral)
+        } else if candidates.count < 8, !candidates.contains(where: { $0.id == peripheral.identifier }) {
+            candidates.append(Candidate(id: peripheral.identifier, name: Self.cleanName(name), peripheral: peripheral))
         }
-        connect(peripheral)
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -128,7 +159,7 @@ extension LampCentral: @preconcurrency CBCentralManagerDelegate {
     private func reconnect(_ peripheral: CBPeripheral) {
         Task {
             try? await Task.sleep(for: .seconds(1))
-            guard central.state == .poweredOn else { return }
+            guard central.state == .poweredOn, lamp(for: peripheral) != nil else { return }
             connect(peripheral)
         }
     }

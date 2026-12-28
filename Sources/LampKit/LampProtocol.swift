@@ -48,7 +48,7 @@ struct LampStatus: Equatable {
         let b = [UInt8](frame)
         guard b.count == 20, b[0] == 0xAE, b[1] == 0x23, b[19] == 0x56 else { return nil }
         func word(_ i: Int) -> Int { Int(b[i]) << 8 | Int(b[i + 1]) }
-        guard word(10) < word(12) else { return nil }
+        guard word(10) >= 1000, word(10) < word(12), word(12) <= 20000, b[14] <= 100 else { return nil }
         channel = b[6]
         setting = LampSetting(isOn: b[7] == 1, kelvin: word(8), brightness: Int(b[14]))
         kelvinRange = word(10)...word(12)

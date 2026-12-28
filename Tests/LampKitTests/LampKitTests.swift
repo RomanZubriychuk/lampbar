@@ -170,6 +170,32 @@ final class LampKitTests: XCTestCase {
                        LampSetting(isOn: true, kelvin: 5600, brightness: 100))
     }
 
+    func testRangeChangeDuringAPendingChangeDoesNotCrash() {
+        let lamp = Lamp(id: UUID(), name: "YN360MiNi")
+        var sent: [Data] = []
+        lamp.connected { sent.append($0) }
+        lamp.received(frame(LampSetting(isOn: true, kelvin: 5600, brightness: 50)))
+        lamp.set(LampSetting(isOn: true, kelvin: 2700, brightness: 50))
+        var narrow = frame(LampSetting(isOn: true, kelvin: 5600, brightness: 50))
+        narrow.replaceSubrange(10...11, with: [0x13, 0x88])
+        lamp.received(narrow)
+        lamp.writeFinished()
+        XCTAssertEqual(sent.last.map { Int($0[4]) << 8 | Int($0[5]) }, 5000)
+    }
+
+    func testRejectsImplausibleStatus() {
+        XCTAssertNil(LampStatus(frame: frame(LampSetting(isOn: true, kelvin: 5600, brightness: 255))))
+        var wide = frame(LampSetting(isOn: true, kelvin: 5600, brightness: 50))
+        wide.replaceSubrange(10...13, with: [0x00, 0x00, 0xFF, 0xFF])
+        XCTAssertNil(LampStatus(frame: wide))
+    }
+
+    func testLampNamesCannotCarryTerminalCodes() {
+        XCTAssertEqual(LampCentral.cleanName("YN\u{1B}[2J\n150"), "YN[2J150")
+        XCTAssertEqual(LampCentral.cleanName("\u{202E}\u{07}"), "Lamp")
+        XCTAssertEqual(LampCentral.cleanName(String(repeating: "Y", count: 500)).count, 40)
+    }
+
     func testSetCommandChangesOnlyWhatIsNamed() async {
         let fake = FakeLamp()
         await fake.connect()
